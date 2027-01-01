@@ -1,0 +1,6 @@
+bridge/*.exe
+bridge/*.json
+*.zip
+.env*
+node_modules/
+*.log
