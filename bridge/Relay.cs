@@ -111,32 +111,81 @@ namespace SoloIP
                 default: throw new InvalidDataException();
             }
         }
-        static async Task<byte[]> Request(Stream s)
-        {
-            var hello = await Read(s, 2);
-            if (hello[0] != 5 || hello[1] == 0) throw new InvalidDataException();
-            var methods = await Read(s, hello[1]);
-            if (Array.IndexOf(methods, (byte)0) < 0)
-            {
-                await Write(s, 5, 255);
-                throw new InvalidDataException();
-            }
-            await Write(s, 5, 0);
-            var head = await Read(s, 4);
-            if (head[0] != 5 || head[1] != 1 || head[2] != 0)
-            {
-                await Reply(s, 7);
-                throw new InvalidDataException();
-            }
-            var tail = await AddressAndPort(s, head[3]);
-            byte[] full = new byte[4 + tail.Length];
-            Buffer.BlockCopy(head, 0, full, 0, 4);
-            Buffer.BlockCopy(tail, 0, full, 4, tail.Length);
-            return full;
+        public readonly string Secret = NewSecret();
+        static string NewSecret() {
+            byte[] bytes=new byte[32];
+            using (var random=RandomNumberGenerator.Create()) random.GetBytes(bytes);
+            return Convert.ToBase64String(bytes);
         }
-        static Task Reply(Stream s, byte status)
-        {
-            return Write(s, 5, status, 0, 1, 0, 0, 0, 0, 0, 0);
+        sealed class Target {
+            public byte[] destination, header, remainder;
+        }
+        static Task Response(Stream s, string status) {
+            return Write(s,Encoding.ASCII.GetBytes("HTTP/1.1 "+status+"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"));
+        }
+        async Task<Target> Request(Stream s) {
+            byte[] buf=new byte[65536];
+            int count=0,end=0;
+            while(end==0) {
+                int n=await s.ReadAsync(buf,count,buf.Length-count);
+                if(n==0) throw new InvalidDataException();
+                int from=Math.Max(3,count);
+                count+=n;
+                for(int i=from;i<count;i++) {
+                    if(buf[i]==10 && buf[i-1]==13 && buf[i-2]==10 && buf[i-3]==13) {end=i+1;break;}
+                }
+            }
+            var latin=Encoding.GetEncoding(28591);
+            string[] lines=latin.GetString(buf,0,end-4).Split(new[]{"\r\n"},StringSplitOptions.None);
+            string expected="Basic "+Convert.ToBase64String(Encoding.ASCII.GetBytes("profile:"+Secret));
+            bool authenticated=false;
+            var headers=new StringBuilder();
+            for(int i=1;i<lines.Length;i++) {
+                int colon=lines[i].IndexOf(':');
+                if(colon<=0 || !Regex.IsMatch(lines[i].Substring(0,colon),@"\A[!#$%&'*+.^_\x60|~0-9A-Za-z-]+\z") ||
+                   lines[i].IndexOfAny(new[]{'\r','\n','\0'})>=0) throw new InvalidDataException();
+                string name=lines[i].Substring(0,colon).ToLowerInvariant();
+                if(name=="proxy-authorization") {
+                    authenticated=String.Equals(lines[i].Substring(colon+1).Trim(),expected,StringComparison.Ordinal);
+                } else if(name!="proxy-connection" && name!="connection" && name!="host")
+                    headers.Append(lines[i]).Append("\r\n");
+            }
+            if(!authenticated) {
+                await Response(s,"407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"ProfileIP\"");
+                return null;
+            }
+            var row=lines[0].Split(' ');
+            if(row.Length!=3 || !Regex.IsMatch(row[0],@"\A[A-Z]+\z") ||
+               (row[2]!="HTTP/1.1" && row[2]!="HTTP/1.0")) throw new InvalidDataException();
+            bool tunnel=row[0]=="CONNECT";
+            Uri uri;
+            if(!Uri.TryCreate(tunnel?"http://"+row[1]:row[1],UriKind.Absolute,out uri)
+               || uri.Scheme!="http" || uri.UserInfo!="" || uri.Port<1 || uri.Fragment!=""
+               || (tunnel && !Regex.IsMatch(row[1],@"\A(?:\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+):\d+\z")))
+                throw new InvalidDataException();
+            var t=new Target();
+            string host=uri.IdnHost.Trim('[',']');
+            using(var req=new MemoryStream()) {
+                req.Write(new byte[]{5,1,0},0,3);
+                IPAddress ip;
+                if(IPAddress.TryParse(host,out ip)){
+                    byte[] address=ip.GetAddressBytes();
+                    req.WriteByte((byte)(address.Length==4?1:4));
+                    req.Write(address,0,address.Length);
+                } else {
+                    byte[] domain=Encoding.ASCII.GetBytes(host);
+                    if(domain.Length==0 || domain.Length>255) throw new InvalidDataException();
+                    req.WriteByte(3); req.WriteByte((byte)domain.Length);
+                    req.Write(domain,0,domain.Length);
+                }
+                req.WriteByte((byte)(uri.Port>>8));req.WriteByte((byte)uri.Port);
+                t.destination=req.ToArray();
+            }
+            if(!tunnel) t.header=latin.GetBytes(row[0]+" "+uri.PathAndQuery+" HTTP/1.1\r\nHost: "+uri.Authority+
+                "\r\n"+headers.ToString()+"Connection: close\r\n\r\n");
+            t.remainder=new byte[count-end];
+            Buffer.BlockCopy(buf,end,t.remainder,0,count-end);
+            return t;
         }
 
         static async Task ViaFront(Stream stream, Server cfg)
@@ -230,11 +279,13 @@ namespace SoloIP
             using (local)
             using (var remote = NewRemote(server))
             {
+                
                 local.NoDelay = true;
                 var stream = local.GetStream();
-                byte[] destination;
+                Target request;
                 using (var timer = new CancellationTokenSource(10000))
-                using (timer.Token.Register(local.Close)) destination = await Request(stream);
+                using (timer.Token.Register(local.Close)) request = await Request(stream);
+                if(request==null) return;
                 bool rejected = false;
                 try
                 {
@@ -248,7 +299,7 @@ namespace SoloIP
                 }
                 if (rejected)
                 {
-                    await Reply(stream, 1);
+                    await Response(stream,"502 Bad Gateway");
                     return;
                 }
                 var upstream = remote.GetStream();
@@ -256,14 +307,16 @@ namespace SoloIP
                 using (var timer = new CancellationTokenSource(20000))
                 using (timer.Token.Register(remote.Close))
                 {
-                    await Write(upstream, destination);
+                    await Write(upstream, request.destination);
                     byte[] head = await Read(upstream, 4);
                     if (head[0] != 5 || head[2] != 0) throw new InvalidDataException();
                     await AddressAndPort(upstream, head[3]);
                     reply = head[1];
                 }
-                await Reply(stream, reply);
-                if (reply != 0) return;
+                if(reply!=0) {await Response(stream,"502 Bad Gateway");return;}
+                if(request.header==null) await Write(stream, Encoding.ASCII.GetBytes("HTTP/1.1 200 Connection Established\r\n\r\n"));
+                else await Write(upstream, request.header);
+                if(request.remainder.Length>0) await Write(upstream,request.remainder);
                 Task send = Copy(local, remote);
                 Task receive = Copy(remote, local);
                 await Task.WhenAny(send, receive);

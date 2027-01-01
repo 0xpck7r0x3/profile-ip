@@ -23,7 +23,7 @@
     <section id="guide" hidden>
       <h1>使用说明</h1>
       <h3>1　准备本地转接</h3>
-      <p>把压缩包完整解压，双击 Install.cmd，保留解压目录。只需安装一次，Chrome 会按需启动转接程序。</p>
+      <p>HTTP / HTTPS 只需加载扩展，无需安装组件。带密码的 SOCKS5 需在解压目录先校验文件，再运行 Install.cmd。旧版请先关闭代理并升级转接组件。</p>
       <h3>2　连接 SOCKS5</h3>
       <p>填入服务商提供的代理，或直接粘贴到扩展的服务器地址框。可用以下格式，IPv6 地址请加方括号。</p>
       <code>主机:端口:用户名:密码<br>用户名:密码@主机:端口<br>socks5://用户名:密码@主机:端口</code>
@@ -32,7 +32,7 @@
       <p>开启后点「检测出口 IP」，由 Cloudflare 返回本次请求的公网地址。检测成功后再刷新原有标签页。开启不代表出口已验证。</p>
       <h3>作用范围与关闭</h3>
       <p>此资料所有普通窗口共享代理。无痕窗口不在范围内。关闭代理会恢复原网络，已有登录状态保留。停用或移除扩展也会解除代理，请先关闭敏感页面。</p>
-      <p>设置保存在本资料。账号密码由 Windows 当前用户加密保护。清除配置后，扩展不再保留这份配置。</p>
+      <p>SOCKS5 默认只在本次会话保留凭据。关闭代理、重启或重载扩展后需重新输入。取消勾选后使用 Windows 加密保存。HTTP 认证由 Chrome 管理。</p>
       <button class="primary" id="back">返回面板</button>
     </section>
     <div id="panel">
@@ -44,13 +44,13 @@
       <div class="warn" id="notice" role="alert" hidden></div>
       <section id="summary" hidden>
         <div class="line sectionhead">
-          <h2>SOCKS5</h2>
+          <h2 id="protocol">SOCKS5</h2>
           <button type="button" class="link" id="edit">编辑</button>
         </div>
         <dl>
           <div><dt>代理服务器</dt><dd id="endpoint"></dd></div>
           <div><dt>本机前置</dt><dd id="hop"></dd></div>
-          <div><dt>身份验证</dt><dd>用户名和密码</dd></div>
+          <div><dt>身份验证</dt><dd id="authType"></dd></div>
         </dl>
         <div class="line actions">
           <button type="button" class="link quiet" id="erase">清除配置</button>
@@ -63,7 +63,7 @@
       </section>
       <form id="editor" autocomplete="off" spellcheck="false" hidden>
         <div class="line sectionhead">
-          <h2>SOCKS5</h2>
+          <select id="scheme" aria-label="代理协议"><option value="socks5">SOCKS5</option><option value="http">HTTP</option><option value="https">HTTPS</option></select>
           <button class="link" id="import" type="button"><span>分栏填写</span></button>
         </div>
         <fieldset id="manual" disabled hidden>
@@ -87,11 +87,20 @@
           <span id="frontHint">可选</span>
           <label id="frontBox" hidden>127.0.0.1<input aria-label="本机 HTTP 或混合端口" id="front" inputmode="numeric" maxlength="5" placeholder="端口" disabled required></label>
         </div>
+        <div id="memory"><label><input type="checkbox" id="temporary" checked> 仅本次会话保留密码</label>
+          <small>需安装新版转接组件，并授权所有网站以响应本机代理认证。</small></div>
+        <small id="nativeHint" hidden>免安装。访问网页时按 Chrome 提示输入代理账号密码。</small>
         <div class="line submit">
           <button class="secondary" type="button" id="cancel" hidden>取消</button>
           <button class="primary" id="save" type="submit"><span>保存并开启</span></button>
         </div>
       </form>
+      <details id="tools" hidden><summary>泄漏检测</summary>
+        <small>主动检测会联系 bash.ws、ipify 和 Google STUN，可能暴露当前网络地址。检测时保持面板开启。</small>
+        <button type="button" class="link" id="probe">开始自检</button>
+        <div id="results" role="status"></div>
+        <small>下方链接在新标签页打开第三方检测站。对照代理出口检查是否出现本地运营商或真实公网地址。</small>
+        <div class="line"><a href="https://browserleaks.com/dns" target="_blank" rel="noopener noreferrer">DNS 解析</a><a href="https://test-ipv6.com/" target="_blank" rel="noopener noreferrer">IPv6 出口</a><a href="https://browserleaks.com/webrtc" target="_blank" rel="noopener noreferrer">WebRTC</a></div></details>
       <footer class="line">
         <span id="local"><span>正在检查本机转接</span></span>
         <span>仅当前资料 · 普通窗口</span>

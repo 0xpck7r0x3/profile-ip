@@ -114,7 +114,7 @@ namespace SoloIP
                 try { req = Json().Deserialize<Request>(Utf8.GetString(bytes)); }
                 finally { Array.Clear(bytes, 0, bytes.Length); }
                 if (req == null) throw new Problem("INPUT");
-                if (req.op == "ping") { Write(new { ok = true, version = 1 }); return; }
+                if (req.op == "ping") { Write(new { ok = true, version = 2 }); return; }
                 if (req.op != "open" && req.op != "resume") throw new Problem("INPUT");
                 bool saved = !String.IsNullOrWhiteSpace(req.ticket);
                 if (saved == (req.config != null) || (!saved && req.op == "resume")) throw new Problem("INPUT");
@@ -131,8 +131,8 @@ namespace SoloIP
                 catch (Exception) { throw new Problem("VAULT"); }
                 using (var relay = new Relay(server))
                 {
-                    Write(new { ok = true, version = 1, ip = relay.Address, port = relay.Port,
-                                ticket = ticket, host = server.host, serverPort = server.port, front = server.front });
+                    Write(new { ok = true, version = 2, ip = relay.Address, port = relay.Port,
+                                secret = relay.Secret, ticket = ticket, host = server.host, serverPort = server.port, front = server.front });
                     relay.Start();
                     input.BaseStream.ReadByte();
                 }

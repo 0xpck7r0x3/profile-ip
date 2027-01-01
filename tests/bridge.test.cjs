@@ -9,9 +9,12 @@ async function tunnel(r, addr, cmd=1, status=0) {
   const c=connect(r.port,r.ip);c.on('error',()=>{});await once(c,'connect');
   const read=readFrom(c);
   try{
-    c.write(Buffer.from([5,1,0]));assert.equal((await read(2)).toString('hex'),'0500');
-    c.write(Buffer.from([5,cmd,0,...addr,1,187]));
-    assert.equal((await read(10))[1],status);
+    const target=addr[0]===3?Buffer.from(addr.slice(2)).toString():addr[0]===1?'192.0.2.5':'[::1]';
+    const secret=Buffer.from('profile:'+r.secret).toString('base64');
+    c.write('CONNECT '+target+':443 HTTP/1.1\r\n'+(cmd===1?'Proxy-Authorization: Basic '+secret+'\r\n':'')+'\r\n');
+    let line='';
+    while(!line.endsWith('\r\n\r\n')) line+=(await read(1)).toString();
+    assert.equal(+line.split(' ')[1],cmd!==1?407:status?502:200);
     if(status===0){
       const msg=Buffer.from('hello, 浏览器!'); c.write(msg);assert.deepEqual(await read(msg.length),msg);
     }
@@ -25,7 +28,7 @@ test('Native pipe, SOCKS5, local hop, vault and lifecycle',{timeout:40000},async
   function call(data,origin){const n=openNative(data,origin);active.push(n);return n;}
   const open=config=>call({op:'open',config}).ready;
   await t.test('reject unrelated origin', async()=>await assert.rejects(call({op:'ping'},'chrome-extension://other/').ready));
-  await t.test('native handshake',async()=>assert.equal((await call({op:'ping'}).ready).version,1));
+  await t.test('native handshake',async()=>assert.equal((await call({op:'ping'}).ready).version,2));
   await t.test('bad password, downgrade, invalid host, length and front rejection',async()=>{
     assert.equal((await open({...s.config,password:'wrong'})).error,'AUTH');
     assert.equal((await open(anon.config)).error,'METHOD');
@@ -42,6 +45,12 @@ test('Native pipe, SOCKS5, local hop, vault and lifecycle',{timeout:40000},async
       assert.equal(JSON.stringify(r).includes(a),false);
       assert.equal(Buffer.from(r.ticket,'base64').includes(Buffer.from(a)),false);
     }
+  });
+  await t.test('unrelated local process rejected before proxy login',async()=>{
+    const before=s.auth.length;
+    await tunnel(r,name('unauthorized.invalid'),3,7);
+    await assert.rejects(tunnel({...r,secret:'wrong'},name('unauthorized.invalid')),/407/);
+    assert.equal(s.auth.length,before);
   });
   await t.test('domain, IPv4 and IPv6 carried without target DNS resolution',async()=>{
     await Promise.all([tunnel(r,name('domain.invalid')),tunnel(r,[1,192,0,2,5]),tunnel(r,[4,...Array(15).fill(0),1])]);

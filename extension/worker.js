@@ -1,4 +1,4 @@
-import {normalize, messages} from './config.mjs';
+import {normalize, messages, webProxy} from './config.mjs';
 
 const HOST='local.soloip.bridge';
 const SCOPE='regular_only';
@@ -32,19 +32,12 @@ function changed(){
 }
 function validEndpoint(data){
   const oct=String(data.ip).split('.').map(Number);
-  return data.version===1 && (data.ip==='127.0.0.1' ||
+  return data.version===2 && /^[A-Za-z0-9+/]{43}=$/.test(data.secret) && (data.ip==='127.0.0.1' ||
     (oct.length===4 && oct[0]===127 && oct[1]===77 && oct.every(v=>Number.isInteger(v)&&v>=0&&v<=255))) &&
     Number.isInteger(data.port) && data.port>=1 && data.port<=65535 &&
     typeof data.ticket==='string' && data.ticket.length>10;
 }
 
-async function ping(){
-  if(live && !live.closed) return true;
-  try {
-    const result=await chrome.runtime.sendNativeMessage(HOST,{op:'ping'});
-    return result?.ok===true && result.version===1;
-  } catch {return false;}
-}
 function connectNative(payload){
   return new Promise((resolve,reject)=>{
     let pipe;
@@ -87,22 +80,35 @@ function connectNative(payload){
       }
       installed=true;
       if(!result.ok) {finish(codeOf(new Error(result.error)));return;}
+      if(result.version!==2){finish("UPDATE");return;}
       if(!validEndpoint(result)){finish('BRIDGE');return;}
       link.ready=true;
-      link.endpoint={scheme:'socks5',host:result.ip,port:result.port};
-      link.server={host:result.host,port:result.serverPort,front:result.front,ticket:result.ticket};
+      link.secret=result.secret;
+      link.endpoint={scheme:'http',host:result.ip,port:result.port};
+      link.server={scheme:'socks5',host:result.host,port:result.serverPort,front:result.front,ticket:result.ticket};
       finish();
     });
     try {pipe.postMessage(payload);} catch {finish('MISSING');}
   });
 }
+let pending=null;
+// Respond only to our loopback proxy challenge, never to website logins.
+chrome.webRequest.onAuthRequired.addListener((details,respond)=>{
+  const addr=details.challenger;
+  const match=[live,pending].find(l=>l?.secret && !l.closed &&
+    l.endpoint.host===addr?.host && l.endpoint.port===addr?.port);
+  if(!details.isProxy || !match || details.realm!=='ProfileIP' || details.scheme!=='basic'){
+    respond({});return;
+  }
+  respond({authCredentials:{username:'profile',password:match.secret}});
+},{urls:['<all_urls>']},['asyncBlocking']);
 function fixed(link){
   return {mode:'fixed_servers',rules:{singleProxy:link.endpoint}};
 }
 function matches(setting,link){
   const s=setting?.value?.rules?.singleProxy;
   return setting.levelOfControl===own && setting.value?.mode==='fixed_servers' &&
-    s?.scheme==='socks5' && s.host===link?.endpoint.host && s.port===link?.endpoint.port;
+    s && s.scheme===link?.endpoint.scheme && s.host.replace(/[\[\]]/g,"")===link?.endpoint.host && s.port===link?.endpoint.port;
 }
 async function guard(){
   for(const [pref,value] of guards){
@@ -115,16 +121,38 @@ async function releasePrivacy(){
   for(const [pref] of guards) await clear(pref);
 }
 async function save(next){
-  try{await chrome.storage.local.set({profile:next});profile=next;}catch{fail('SAVE');}
+  const disk=structuredClone(next);
+  const prior=profile.server;
+  if(disk.server?.temporary) delete disk.server.ticket;
+  try{
+    if(next.server?.temporary) await chrome.storage.session.set({sessionTicket:next.server.ticket});
+    await chrome.storage.local.set({profile:disk});
+    profile=next;
+  }catch{
+    if(prior?.temporary && prior.ticket) await chrome.storage.session.set({sessionTicket:prior.ticket});
+    else await chrome.storage.session.remove('sessionTicket');
+    fail('SAVE');
+  }
+  if(!next.server?.temporary) await chrome.storage.session.remove('sessionTicket').catch(()=>{});
 }
 async function activate(input, resume=false){
   if(!control(await read(proxy))) fail('CONTROL');
   if(!input && !profile.server) fail('INPUT');
   const old=live;
-  const args=input?{op:'open',config:normalize(input)}:
-    {op:resume?'resume':'open',ticket:profile.server.ticket};
-  // Keep the previous connection until the new account has authenticated.
-  const next=await connectNative(args);
+  const cfg=input||profile.server;
+  let next;
+  if(cfg.scheme==='http'||cfg.scheme==='https'){
+    const server=webProxy(cfg);
+    next={server,endpoint:{scheme:server.scheme,host:server.host,port:server.port},closed:false};
+  }else{
+    if(!input && !cfg.ticket) fail('EXPIRED');
+    if(!await chrome.permissions.contains({origins:['<all_urls>']})) fail('ACCESS');
+    const args=input?{op:'open',config:normalize(input)}:
+      {op:resume?'resume':'open',ticket:profile.server.ticket};
+    next=await connectNative(args);
+    next.server.temporary=!!cfg.temporary;
+  }
+  pending=next;
   let wrote=false;
   try{
     try {await guard();} catch {fail('PRIVACY');}
@@ -147,12 +175,12 @@ async function activate(input, resume=false){
       await releasePrivacy();
     }
     fail(codeOf(error,'SET'));
-  }
+  }finally{pending=null;}
 }
 async function disable(forget=false){
   // Clear only this extension's regular-only override, preserving OS settings.
   const prior=profile;
-  await save({enabled:false,server:forget?null:profile.server});
+  await save({enabled:false,server:forget || prior.server?.temporary?null:prior.server});
   try {await clear(proxy);}
   catch {await save(prior);fail('SET');}
   disconnect(live);live=null;lastIP=null;lastFault=null;
@@ -161,9 +189,10 @@ async function disable(forget=false){
 async function fault(){
   if(!profile.enabled) return null;
   const current=await read(proxy);
-  if(!control(current) || current.levelOfControl!==own) return 'CONTROL';
   if(lastFault) return lastFault;
+  if(!control(current) || current.levelOfControl!==own) return 'CONTROL';
   if(!live || live.closed) return 'LOST';
+  if(live.secret && !await chrome.permissions.contains({origins:['<all_urls>']})) return 'ACCESS';
   if(!matches(current,live)) return 'CONTROL';
   if((await read(rtc)).value!=='disable_non_proxied_udp') return 'PRIVACY';
   return live.health;
@@ -179,12 +208,12 @@ async function badge(){
   ]);
 }
 async function snapshot(check=false){
-  if(check || installed===null) installed=await ping();
+  
   const server=profile.server;
   const problem=await fault();
   if(problem) lastIP=null;
   return {enabled:profile.enabled,problem,installed,ip:lastIP,
-    server:server?{host:server.host,port:server.port,front:server.front}:null};
+    server:server?{scheme:server.scheme||'socks5',temporary:!!server.temporary,host:server.host,port:server.port,front:server.front}:null};
 }
 
 async function checkIP(){
@@ -214,6 +243,10 @@ async function init(){
   await chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
   const result=await chrome.storage.local.get('profile');
   if(result.profile) profile=result.profile;
+  if(profile.server?.temporary){
+    profile.server.ticket=(await chrome.storage.session.get('sessionTicket')).sessionTicket;
+    if(!profile.server.ticket && !profile.enabled) profile.server=null;
+  }
   if(profile.enabled){
     try {await activate(null,true);}
     catch(e) {lastFault=codeOf(e);}

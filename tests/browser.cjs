@@ -21,13 +21,13 @@ const adapter=String.raw`
 const mailbox = new Map();
 let sequence = 0;
 globalThis.testResponse = (id, msg) => mailbox.get(id)?.(msg);
-const pending=[];
+const testQueue=[];
 let ready=false;
 function deliver(id, obj){
   if(ready) console.info('solo-native-test '+JSON.stringify({id,obj}));
-  else pending.push([id,obj]);
+  else testQueue.push([id,obj]);
 }
-globalThis.startTestPipe=()=>{ready=true;for(const [id,obj] of pending) deliver(id,obj);};
+globalThis.startTestPipe=()=>{ready=true;for(const [id,obj] of testQueue) deliver(id,obj);};
 const shim = {
   sendNativeMessage: (name,obj)=>new Promise(resolve=>{
     const id=++sequence;
@@ -108,9 +108,21 @@ async function flow(){
   fake=await socks('web');
   await launch(src,'original');
   await screenshot('unregistered');
-  assert.match(await ui.locator('#notice').textContent(),/Install.cmd/);
+  await ui.selectOption('#scheme','http');
+  await ui.fill('#host','127.0.0.1');await ui.fill('#port',String(direct.port));
+  await ui.click('#save');await ui.locator('#summary').waitFor();
+  assert.equal((await sw.evaluate(()=>chrome.proxy.settings.get({}))).value.rules.singleProxy.scheme,'http');
+  await ui.click('#power');await ui.locator('#panel:not([inert])').waitFor();
+  await ui.click('#edit');await ui.selectOption('#scheme','https');await ui.click('#save');
+  await ui.locator('#summary').waitFor();
+  assert.equal((await sw.evaluate(()=>chrome.proxy.settings.get({}))).value.rules.singleProxy.scheme,'https');
+  console.log('HTTP and HTTPS modes without native host passed');
   await close();
   fs.cpSync(src,dst,{recursive:true});
+  const file=path.join(dst,'manifest.json');
+  const manifest=JSON.parse(fs.readFileSync(file));
+  manifest.host_permissions=['<all_urls>'];delete manifest.optional_host_permissions;
+  fs.writeFileSync(file,JSON.stringify(manifest));
   const code=path.join(dst,'worker.js');
   fs.writeFileSync(code,adapter+fs.readFileSync(code,'utf8')
       .replaceAll('chrome.runtime.connectNative','shim.connectNative')
@@ -118,6 +130,7 @@ async function flow(){
   await launch(dst,'integration',true);
   await screenshot('setup');
   await ctx.addCookies([{name:'login_test',value:'fictional_session',url:'http://solo.test/',expires:Date.now()/1000+3600}]);
+  await ui.uncheck('#temporary');
   const auth=fake.config;
   const fill=pass=>ui.locator('#line').fill([auth.host,auth.port,auth.username,pass].join(':'));
   const submit=async()=>{await ui.locator('#save').click();await ui.locator('#panel:not([inert])').waitFor();};
@@ -206,7 +219,14 @@ async function flow(){
   await ui.locator('#erase').click();await ui.locator('#remove').click();
   await ui.locator('#editor').waitFor();
   assert.equal((await sw.evaluate(()=>chrome.storage.local.get('profile'))).profile.server,null);
-  console.log('Restored original route and cleared encrypted configuration. PASS.');
+  await ui.check('#temporary');await fill(auth.password);await submit();
+  const disk=await sw.evaluate(()=>chrome.storage.local.get(null));
+  assert(disk.profile.server.temporary);
+  assert(!('ticket' in disk.profile.server));
+  assert((await sw.evaluate(()=>chrome.storage.session.get(null))).sessionTicket);
+  await ui.click('#power');await ui.locator('#editor').waitFor();
+  assert(!(await sw.evaluate(()=>chrome.storage.session.get(null))).sessionTicket);
+  console.log('Session-only mode and logout cleanup passed. PASS.');
 }
 flow().catch(err=>{console.error(err);process.exitCode=1;}).finally(async()=>{
   await close();fake?.stop();direct?.stop();

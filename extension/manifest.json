@@ -2,15 +2,17 @@
   "manifest_version": 3,
   "name": "Profile IP",
   "short_name": "Profile IP",
-  "version": "1.1.3",
+  "version": "1.2.0",
   "minimum_chrome_version": "120",
-  "description": "仅为当前 Chrome 个人资料的普通窗口设置带密码的 SOCKS5 代理。支持本机前置代理、按需检测出口与恢复原网络。",
+  "description": "为当前 Chrome 个人资料设置 HTTP、HTTPS 或 SOCKS5 代理，支持会话凭据和隐私自检。",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuh3GVlP/uduCvmO6dMFlMcd5fFNWh6yQYbwSaa9L8eSiMdkGhsxx333bvvTEp8ZDP982g5AC8nk+X3Kq4srYh4muoklI45N51e6JpCjUa/hHhsbhN9wpUsjM4fvpg+MqCVJ9agKx4xQtcMdT4Widrzg4F/0W6W73dgAWJ0zrWMnEtzyr4MYJJKvbWL7o5pXeJKutYz0I0Z/5/jTTM0N27eLU+I5J56h9kocHBbKlzj+/z/deBLMCjC9DNslS4hD7TjbEg34GcxYTDuy6wCo+3wkgje5nIt8vceB9uZ7iEJzSMuBToBH7QoLyKYN0/Rn9Syr7liBP+DHRdjuhAUV/KwIDAQAB",
   "permissions": [
     "proxy",
     "storage",
     "nativeMessaging",
-    "privacy"
+    "privacy",
+    "webRequest",
+    "webRequestAuthProvider"
   ],
   "host_permissions": [
     "https://www.cloudflare.com/*"
@@ -35,5 +37,8 @@
     "32": "icons/32.png",
     "48": "icons/48.png",
     "128": "icons/128.png"
-  }
+  },
+  "optional_host_permissions": [
+    "<all_urls>"
+  ]
 }

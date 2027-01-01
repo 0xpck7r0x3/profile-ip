@@ -103,3 +103,12 @@ footer{min-height:37px}
 #guide{padding-top:12px}
 
 .brand{font-size:15px;white-space:nowrap}header{gap:7px}
+
+select{border:1px solid #cbd3dc;background:white;color:#202124;border-radius:6px;padding:5px;font-weight:600}
+#memory,#nativeHint{margin:4px 0 12px}
+#memory input{vertical-align:middle;margin:0 5px 2px 0}
+#tools{margin:10px 0;color:#48545e}
+#tools summary{cursor:pointer;color:#1967d2}
+#tools a{color:#1967d2;text-decoration:none;padding:8px 0}
+
+#results{white-space:pre-line;overflow-wrap:anywhere;font-size:12px;line-height:1.65}

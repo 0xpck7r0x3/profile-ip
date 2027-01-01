@@ -2,10 +2,12 @@
 setlocal
 chcp 65001 >nul
 pushd "%~dp0" || exit /b 1
-echo Profile IP 1.1.3  ^|  当前 Windows 用户
+echo Profile IP 1.2.0  ^|  当前 Windows 用户
 echo 将在本文件夹编译转接程序，并注册 Chrome 本地通信组件。
 echo 不需要管理员权限，不修改系统网络设置。请保留整个文件夹。
 echo.
+call "%~dp0Verify.cmd" --quiet
+if errorlevel 1 goto failed
 call "%~dp0bridge\Build.cmd"
 if errorlevel 1 goto failed
 "%~dp0bridge\SoloBridge.exe" --register

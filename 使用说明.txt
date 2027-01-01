@@ -1,106 +1,34 @@
-﻿升级旧版时，先关闭代理，用新版 extension 文件夹内的文件覆盖原 extension 文件夹内的同名文件，再到 chrome://extensions 点击 Profile IP 的重新加载按钮。已安装的本机组件无需重装。
+﻿Profile IP 1.2.0
 
-Profile IP 1.1.3
-Windows 10 / 11 · 桌面版 Google Chrome 120 或更新版本
+为每个 Chrome 个人资料的普通窗口单独设置代理。其他资料和无痕窗口沿用各自设置。代理服务由用户提供。
 
-本工具把一个 Chrome 个人资料的普通网页请求转给你提供的 SOCKS5 代理。
-一个资料同时用一个出口。需要两个不同出口时，在两个资料中分别加载和配置。
-同一资料的多个普通窗口共用设置，无痕窗口、其他资料和系统代理保持原样。
-程序不提供代理 IP。是否固定出口、实际地区和有效期由代理服务商决定。
+选择安装方式
 
-一、安装
+| 协议 | Windows 组件 | 代理认证 |
+| --- | --- | --- |
+| HTTP / HTTPS | 无需安装 | 由 Chrome 处理，访问网页时按提示输入 |
+| SOCKS5 | 需要新版转接程序 | 用户名与密码，支持 Clash 本机 HTTP 前置 |
 
-1. 把整个压缩包解压到自己有写入权限的固定目录。不要在压缩包内运行。
-2. 双击 Install.cmd，看到「完成」即可。此步骤只需为当前 Windows 用户做一次。
-   它调用系统自带的 .NET Framework 编译器在本目录生成转接程序，
-   并登记 Chrome 本地通信组件。不需要管理员权限、Node.js 或 Python。
-3. 在要换 IP 的 Chrome 个人资料中，打开 chrome://extensions
-   开启「开发者模式」，点击「加载已解压的扩展程序」，选中 extension 文件夹。
-   看到 Profile IP 后，可以用 Chrome 右上角的拼图菜单固定它。
-4. 保留解压后的整个目录。移动目录前先卸载，两步安装都要重新做。
+1. 下载完整源码并解压到自己的固定目录。Windows 用户可双击 Verify.cmd 核对 SHA256SUMS。校验只覆盖清单内文件，无法防止清单与文件同时被替换。请从可信的 GitHub 提交获取文件。
+2. 仅 SOCKS5 需要运行 Install.cmd。脚本自动校验后在本地编译并登记当前用户的 Chrome 通信组件。无需管理员权限。
+3. 在目标个人资料打开 chrome://extensions，开启开发者模式，加载已解压的 extension 目录。
+4. 选择协议，输入服务商提供的参数。开启后先访问普通网页完成可能的身份验证，再点「检测出口 IP」。
 
-二、连接与核对
+升级旧版　关闭所有资料中的代理，备份需要保留的参数。用新版完整文件覆盖原安装目录。SOCKS5 用户必须重新运行 Install.cmd。随后重新加载扩展并确认权限。请勿混用旧组件。已保存的旧配置不会自动变为会话模式，需点编辑重新输入并勾选「仅本次会话保留密码」。
 
-• 在面板中粘贴整行配置，或点击「分栏填写」分别输入地址、端口和账号密码。
-  也可以直接把一整条配置粘贴在「服务器地址」框里。以下是虚构示例。
+凭据与权限
 
-  proxy.example:1080:demo:myPassword
-  demo:myPassword@proxy.example:1080
-  socks5://demo:myPassword@proxy.example:1080
-  [2001:db8::1]:1080:demo:myPassword
+- 新 SOCKS5 配置默认仅会话保存。账号和密码经 Windows DPAPI 封装后只把凭据包保留在内存和 chrome.storage.session。地址、端口、前置和开关状态仍保存至本机。关闭代理会清除临时配置。浏览器重启或扩展重载后请重新输入，原固定代理规则可能仍在阻止连接。取消勾选则持久保存加密配置。此功能不能控制系统交换文件、转储或外部剪贴板。
+- 本机代理只监听随机回环地址和端口，每次启动生成新的 32 字节随机密码。仅对当前本机端点、指定认证域和代理挑战应答。本地认证信息不转发给远端。此设计不能抵御已控制同一用户会话的恶意软件。
+- SOCKS5 首次开启时请求所有网站权限，供 webRequest 与 webRequestAuthProvider 在不同站点响应代理认证。扩展不注入网页，也不请求 Cookie 或历史记录权限。网站授权可能持续到手动撤销。只使用原生 HTTP / HTTPS 时无需批准所有网站。Chrome 管理原生代理认证缓存，扩展不接收这两种协议的密码。
+- 本机采用 HTTP 代理转 SOCKS5。HTTPS 通过 CONNECT 隧道传输，不解密 TLS。仅支持 TCP，普通 HTTP 采用短连接。远端 SOCKS5 密码认证及普通 HTTP 代理本身不加密传输，请使用可信网络。原生 HTTPS 代理要求服务商支持 TLS 且证书有效。
+- privacy 限制 WebRTC 非代理 UDP 并关闭预测。转接失败时不主动切回直连。停用、移除扩展或其他策略接管均可能改变网络路径。请勿将此工具当作系统级断网保护。
 
-  密码含冒号时推荐用第一种或分栏填写。SOCKS5 链接中的转义字符会按 URL 解码。
-  代理必须接受用户名及密码。支持 TCP CONNECT，不支持 UDP、免密或 HTTP 出口。
+手动检测
 
-• 「本机前置」默认关闭。能直接连代理就保持关闭。
-  如果代理地址必须经过 Clash Verge 才能连接，可打开此项，填入 Clash 实际的 HTTP
-  或 Mixed 混合端口。这里连接的是 127.0.0.1，不要填远端 SOCKS5 端口。
-  前置端口需要允许 HTTP CONNECT，无额外认证。无需修改 Windows 系统代理。
-  如果已启用 TUN，转接程序自己的网络请求也可能受 TUN 规则影响。
+「检测出口 IP」访问 Cloudflare。「泄漏检测」中的「开始自检」会请求检测站点授权，并联系 bash.ws（随机域名与解析器）、api6.ipify.org（IPv6）和 Google STUN（WebRTC）。检测可能向这些服务暴露网络信息。只有点击才会主动探测，结果不保存。网页复查链接单独打开 BrowserLeaks 或 test-ipv6.com。
 
-• 点「保存并开启」。先验证代理账号，通过后才应用新设置。
-  点「检测出口 IP」，核对公网地址，再刷新已打开的网页。
-  只有主动检测时会向 https://www.cloudflare.com/cdn-cgi/trace 发送查询。
-  检测结果是当时的出口，轮换代理可能每次返回不同地址。
-  若检测失败，先检查代理与检测站点连通性。开启成功只说明设置已应用。
+对照服务商分配的地址和自己的运营商检查结果。DNS 解析器与出口不同不一定代表泄漏。无结果可能是服务不可达、网络不支持、权限不足或浏览器限制，不能据此断言安全。
 
-• 右侧电源键可关闭或重新开启。关闭会撤销本扩展的代理和隐私设置，保留加密配置。
-  「编辑」修改已保存的代理时须重新输入用户名和密码，验证失败保留原配置。
-  重启 Chrome 会尝试恢复之前的开关状态。网络变化后请重新检测。
-  本扩展不读取或清除登录 Cookie，网站仍可能因 IP 变化要求重新验证。
 
-三、边界与排障
-
-• Chrome 不支持直接为 SOCKS5 填写认证信息。因此 Chrome 连接一个仅监听本机
-  随机回环地址和端口的转接程序，由它向你的 SOCKS5 服务商认证。
-  每个启用的 Chrome 个人资料使用独立的转接进程。关闭代理或退出资料会结束转接。
-  本机监听端不另设密码，有权限在此电脑运行的其他进程可能访问该端口。
-  请只在自己的可信设备和网络上使用。SOCKS5 用户名密码认证本身没有传输加密。
-
-• 转接或上游失败时，固定代理规则没有备用直连路径。可点「重新连接」。
-  关闭、停用或移除扩展会解除这项限制。其他扩展或企业策略也可能接管设置。
-  如果必须避免直连，关闭或卸载前先关闭敏感页面。
-  Chrome 的回环地址例外、后台服务、已建立的连接和浏览器以外的流量不在保障范围内。
-  目标域名随 SOCKS5 请求交给代理。直连时，代理服务器自身的域名仍可能在本机解析。
-  启用时限制非代理 WebRTC UDP 并关闭网络预测，可能影响网页通话。
-  该工具不会更改时区、语言、定位或浏览器指纹，也不能保证所有 DNS 请求都走代理。
-
-• 显示「本机组件未连接」时，检查是否已完整解压及运行 Install.cmd。
-  如果编译器缺失，请检查系统的 .NET Framework 4.7.2 或更高版本。
-  若提示冲突，请检查同一资料的其他代理或隐私扩展、浏览器管理策略。
-  「代理认证失败」时请核对账号、密码、有效期和服务商允许的来源地址。
-  请勿将带有真实代理凭据的截图或调试日志发送给他人。
-
-四、隐私与卸载
-
-• proxy 管理当前个人资料的普通窗口代理。privacy 控制 WebRTC 和网络预测。
-  nativeMessaging 用于与本机转接程序通信。storage 仅保存当前资料的本地配置。
-  网站权限只授予 www.cloudflare.com 用于手动查询。没有网页注入、剪贴板读取和账号托管。
-• 代理账号密码随配置使用 Windows DPAPI（当前用户）加密，密文保存在本资料本地。
-  面板需要显示的主机、端口、前置端口和开关状态也会以明文保存在本资料内。
-  Windows 同一用户下的其他程序仍可能解密，换 Windows 用户后请重新输入。
-  组件不写浏览历史日志，不安装系统服务，不添加 Windows 开机启动项。
-• 在每个已配置的资料中点「清除配置」并确认，然后从 chrome://extensions 移除扩展。
-  最后在原目录运行 Uninstall.cmd，确认后可手动删除该目录。
-  安装、卸载只登记或移除此 Windows 当前用户的组件，注册表位置为
-  HKCU\Software\Google\Chrome\NativeMessagingHosts\local.soloip.bridge
-  Chrome 扩展 ID 为 pmfbddanohikmndidpeomgbeamhhlidm
-
-五、源代码与验证
-
-extension 是扩展源码，bridge 是转接源码，tests 是可选的开发测试。
-安装不会运行 tests。压缩包内不包含预编译的转接程序。
-如需开发自测，在包根目录运行 bridge\Build.cmd，再用 Node.js 22+ 执行以下命令。
-
-  node --test tests\config.test.mjs tests\bridge.test.cjs
-
-另有 tests\browser.cjs 供开发验证，需要 playwright-core 和对应的 Chrome for Testing。
-该脚本创建临时资料，使用虚构代理、本地站点和测试消息通道，不需要登记组件。
-它会检查普通网页请求、失败处理、重启恢复和资料隔离。没有连接真实的商业代理。
-
-技术参考
-
-Chrome 代理及协议支持　https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md
-个人资料设置范围　https://developer.chrome.com/docs/extensions/reference/api/types
-本地通信登记　https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging
-SOCKS5 密码认证　https://datatracker.ietf.org/doc/html/rfc1929
+卸载前请先清除配置并移除扩展。安装过组件时再运行 Uninstall.cmd。

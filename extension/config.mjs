@@ -1,5 +1,9 @@
 // Parse only local form input. Errors must never echo a pasted secret.
 export const messages = Object.freeze({
+  ACCESS:'SOCKS5 需要网站授权才能响应本机代理认证。请重连并允许，或使用 HTTP / HTTPS。',
+  UPDATE:'请关闭旧版代理，并重新运行新版 Install.cmd。',
+  EXPIRED:'会话已结束。请编辑并重新输入密码，或关闭代理恢复原网络。',
+
   INPUT:'请检查服务器地址、端口、用户名和密码。',
   FORMAT:'格式不正确。可填 主机:端口:用户名:密码，或 socks5://用户:密码@主机:端口。',
   HOST:'地址只填 IP 或域名，不含协议和端口。IPv6 可以带方括号。',
@@ -73,4 +77,9 @@ export function parseLine(line) {
 }
 export function displayHost(host,port) {
   return (host.includes(':')?'['+host+']':host)+':'+port;
+}
+
+export function webProxy(input){
+  if(!['http','https'].includes(input.scheme)) bad('INPUT');
+  return {scheme:input.scheme,host:hostname(input.host),port:checkedPort(input.port,'PORT'),front:0};
 }
